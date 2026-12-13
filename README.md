@@ -123,14 +123,20 @@ Open `http://localhost:5173`.
 Never commit `.env`, `backend/.env`, `backend/.env.docker`, `.env.production`, database files, or backups.
 
 - **Frontend (`.env.example`):**
-  - `VITE_API_BASE_URL` — Backend origin (default `http://localhost:8000`)
+  - `VITE_API_BASE_URL` — Backend origin for local dev (`http://localhost:8000`); leave blank on Vercel to route `/api/:path*` same-origin through `vercel.json`
 - **Backend (`backend/.env.example` & `backend/.env.production.example`):**
   - `ENVIRONMENT` (`development` | `production`), `SECRET_KEY` (32+ chars enforced in production)
-  - `DATABASE_URL` (`sqlite:///./speakmate.db` or `postgresql+psycopg://...`)
-  - `REDIS_URL` (optional locally; required for multi-worker distributed rate limiting)
-  - `CORS_ORIGINS`, `FRONTEND_APP_URL`, `ALLOWED_HOSTS`, `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_DOMAIN`
-  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_TLS`, `SMTP_USE_SSL`
-  - `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`
+  - `DATABASE_URL` (`sqlite:///./speakmate.db` locally; `postgres://`/`postgresql://` URLs normalize automatically to `postgresql+psycopg://` for Neon PostgreSQL)
+  - `REDIS_URL` (`rediss://...` for Upstash TLS Redis; optional locally with in-memory fallback), `REDIS_CONNECT_TIMEOUT_SECONDS`, `REDIS_SOCKET_TIMEOUT_SECONDS`
+  - `CORS_ORIGINS`, `FRONTEND_APP_URL`, `ALLOWED_HOSTS`, `COOKIE_SECURE`, `COOKIE_SAMESITE` (`lax` with Vercel `/api` proxy), `COOKIE_DOMAIN`
+  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_TLS`, `SMTP_USE_SSL` (Brevo SMTP relay with verified sender)
+  - `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` (server-side only; never set in `VITE_*`)
+
+### Cloud Deployment Architecture (Vercel + Render + Neon + Upstash + Brevo)
+
+- **Vercel (Frontend):** Builds Vite (`npm run build`) and proxies `/api/:path*` to the Render FastAPI backend via [`vercel.json`](vercel.json) before the SPA fallback rewrite, keeping `HttpOnly` auth cookies and CSRF cookies first-party same-origin. Update the Render destination hostname in `vercel.json` if your Render service uses a different URL.
+- **Render (Backend):** Builds [`backend/Dockerfile`](backend/Dockerfile), runs `alembic upgrade head`, exposes `/health` and `/health/ready`, and listens on `${PORT:-8000}` with proxy headers enabled.
+- **Neon / Upstash / Brevo / Gemini:** Configure via Render environment variables (`backend/.env.production.example`); keep SQLite local development untouched.
 
 ---
 

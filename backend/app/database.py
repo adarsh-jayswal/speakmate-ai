@@ -1,21 +1,22 @@
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_database_url
 
 settings = get_settings()
+database_url = normalize_database_url(settings.DATABASE_URL)
 
 # Pass check_same_thread=False only for SQLite; PostgreSQL ignores/rejects it.
-is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+is_sqlite = database_url.startswith("sqlite")
 if is_sqlite:
     engine = create_engine(
-        settings.DATABASE_URL,
+        database_url,
         connect_args={"check_same_thread": False},
         pool_pre_ping=True,
     )
 else:
     engine = create_engine(
-        settings.DATABASE_URL,
+        database_url,
         pool_pre_ping=True,
         pool_size=settings.DB_POOL_SIZE,
         max_overflow=settings.DB_MAX_OVERFLOW,

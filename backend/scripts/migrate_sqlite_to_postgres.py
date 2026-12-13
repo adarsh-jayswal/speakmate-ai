@@ -20,6 +20,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 import app.models  # noqa: E402, F401
+from app.core.config import normalize_database_url  # noqa: E402
 from app.models.learner_profile import LearnerProfile  # noqa: E402
 from app.models.progress import DailyActivity, LearningProgress, QuizResult  # noqa: E402
 from app.models.user import (  # noqa: E402
@@ -42,6 +43,8 @@ ORDERED_MODELS = [
 
 
 def migrate_database(source_url: str, target_url: str, allow_non_empty: bool = False) -> dict[str, int]:
+    source_url = normalize_database_url(source_url)
+    target_url = normalize_database_url(target_url)
     if not target_url or target_url.startswith("sqlite"):
         # Still works for SQLite-to-SQLite testing, though primary target is PostgreSQL
         pass

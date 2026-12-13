@@ -73,7 +73,10 @@ jobs:
       - name: Audit frontend production dependencies
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Validate Vercel API rewrite ordering
+        run: node -e "const fs=require('fs'); const v=JSON.parse(fs.readFileSync('vercel.json','utf8')); const idxApi=v.rewrites.findIndex(r=>r.source==='/api/:path*'); const idxSpa=v.rewrites.findIndex(r=>r.source==='/(.*)'); if(idxApi===-1 || idxSpa===-1 || idxApi>idxSpa){process.exit(1);}"
+
       - name: Build frontend production bundle
         env:
-          VITE_API_BASE_URL: https://api.speakmate.example
+          VITE_API_BASE_URL: ""
         run: npm run build

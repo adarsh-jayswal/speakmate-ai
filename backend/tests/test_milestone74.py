@@ -232,3 +232,105 @@ def test_automated_backup_restore_verification_and_pruning():
         import shutil
 
         shutil.rmtree(backup_dir, ignore_errors=True)
+
+
+def test_postgres_url_normalization_and_sqlite_preservation():
+    from app.core.config import Settings, normalize_database_url
+
+    assert (
+        normalize_database_url("postgres://user:pass@ep-test.neon.tech/neondb?sslmode=require")
+        == "postgresql+psycopg://user:pass@ep-test.neon.tech/neondb?sslmode=require"
+    )
+    assert (
+        normalize_database_url("postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=require")
+        == "postgresql+psycopg://user:pass@ep-test.neon.tech/neondb?sslmode=require"
+    )
+    assert (
+        normalize_database_url("postgresql+psycopg://user:pass@localhost:5432/speakmate_ai")
+        == "postgresql+psycopg://user:pass@localhost:5432/speakmate_ai"
+    )
+    assert normalize_database_url("sqlite:///./speakmate.db") == "sqlite:///./speakmate.db"
+
+    with patch.dict(
+        os.environ,
+        {
+            "DATABASE_URL": "postgres://user:pass@ep-test.neon.tech/neondb?sslmode=require",
+            "SECRET_KEY": "A9!xK2#pQ8$mL4^zW7&nR1*vB5@cY3+dF6",
+        },
+    ):
+        cfg = Settings()
+        assert cfg.DATABASE_URL == "postgresql+psycopg://user:pass@ep-test.neon.tech/neondb?sslmode=require"
+
+
+def test_redis_timeouts_health_and_graceful_fallback():
+    from app.services.rate_limiter import (
+        DistributedRateLimiter,
+        RedisSlidingWindowBackend,
+        check_redis_health,
+    )
+
+    mock_client = MagicMock()
+    mock_client.ping.return_value = True
+
+    with patch.dict(
+        os.environ,
+        {
+            "REDIS_URL": "rediss://default:secret@example.upstash.io:6379",
+            "SECRET_KEY": "A9!xK2#pQ8$mL4^zW7&nR1*vB5@cY3+dF6",
+        },
+    ):
+        get_settings.cache_clear()
+        with patch("app.services.rate_limiter.redis.from_url", return_value=mock_client) as mock_from_url:
+            assert check_redis_health() == "connected"
+            _, kwargs = mock_from_url.call_args
+            assert 3.0 <= kwargs["socket_connect_timeout"] <= 5.0
+            assert 3.0 <= kwargs["socket_timeout"] <= 5.0
+            mock_client.close.assert_called_once()
+
+            backend = RedisSlidingWindowBackend("rediss://default:secret@example.upstash.io:6379")
+            backend._get_client()
+            _, client_kwargs = mock_from_url.call_args
+            assert 3.0 <= client_kwargs["socket_connect_timeout"] <= 5.0
+            assert 3.0 <= client_kwargs["socket_timeout"] <= 5.0
+
+        mock_client.ping.side_effect = TimeoutError("TLS handshake timed out")
+        with patch("app.services.rate_limiter.redis.from_url", return_value=mock_client):
+            assert check_redis_health() == "unreachable"
+
+        broken_client = MagicMock()
+        broken_client.pipeline.side_effect = ConnectionError("Redis unavailable")
+        limiter = DistributedRateLimiter(namespace="test_fallback")
+        limiter.set_redis_client_for_testing(broken_client)
+        limiter.check("user-1", max_requests=2, window_seconds=60)
+        limiter.check("user-1", max_requests=2, window_seconds=60)
+    get_settings.cache_clear()
+
+
+def test_deployment_config_vercel_proxy_and_docker_healthcheck():
+    repo_root = Path(__file__).resolve().parents[2]
+    vercel_cfg = json.loads((repo_root / "vercel.json").read_text(encoding="utf-8"))
+    rewrites = vercel_cfg.get("rewrites", [])
+    sources = [r.get("source") for r in rewrites]
+    assert "/api/:path*" in sources
+    assert "/(.*)" in sources
+    assert sources.index("/api/:path*") < sources.index("/(.*)")
+    api_rule = next(r for r in rewrites if r.get("source") == "/api/:path*")
+    assert api_rule["destination"].endswith("/api/:path*")
+    assert api_rule["destination"].startswith("https://")
+
+    dockerfile_text = (repo_root / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "${PORT:-8000}/health" in dockerfile_text
+
+
+def test_alembic_postgres_offline_ddl_uses_boolean_literals(capsys):
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", "postgres://user:pass@ep-test.neon.tech/neondb?sslmode=require")
+    command.upgrade(cfg, "head", sql=True)
+    assert cfg.get_main_option("sqlalchemy.url").startswith("postgresql+psycopg://")
+    ddl = capsys.readouterr().out
+    assert "CREATE TABLE users" in ddl
+    assert "kid_safe_mode = 1" not in ddl
+    assert "kid_safe_mode=true" in ddl

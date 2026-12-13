@@ -29,13 +29,21 @@ def upgrade() -> None:
         )
 
     # Enable kid_safe_mode for existing child profiles without losing any rows
+    profiles_table = sa.table(
+        "learner_profiles",
+        sa.column("kid_safe_mode", sa.Boolean()),
+        sa.column("category", sa.String()),
+        sa.column("age", sa.Integer()),
+    )
     op.execute(
-        """
-        UPDATE learner_profiles
-        SET kid_safe_mode = 1
-        WHERE category IN ('Nursery / LKG / UKG', 'Class 1–5', 'Class 1-5')
-           OR (age IS NOT NULL AND age <= 12)
-        """
+        profiles_table.update()
+        .where(
+            sa.or_(
+                profiles_table.c.category.in_(["Nursery / LKG / UKG", "Class 1–5", "Class 1-5"]),
+                sa.and_(profiles_table.c.age.is_not(None), profiles_table.c.age <= 12),
+            )
+        )
+        .values(kid_safe_mode=True)
     )
 
 

@@ -47,11 +47,14 @@ class RedisSlidingWindowBackend:
 
     def _get_client(self) -> Any:
         if self._client is None:
+            settings = get_settings()
+            connect_timeout = max(3.0, float(settings.REDIS_CONNECT_TIMEOUT_SECONDS))
+            socket_timeout = max(3.0, float(settings.REDIS_SOCKET_TIMEOUT_SECONDS))
             self._client = redis.from_url(
                 self.redis_url,
                 decode_responses=True,
-                socket_connect_timeout=2,
-                socket_timeout=2,
+                socket_connect_timeout=connect_timeout,
+                socket_timeout=socket_timeout,
             )
         return self._client
 
@@ -152,17 +155,28 @@ def check_redis_health() -> str:
     redis_url = (settings.REDIS_URL or "").strip()
     if not redis_url:
         return "in_memory_fallback"
+    client = None
     try:
+        connect_timeout = max(3.0, float(settings.REDIS_CONNECT_TIMEOUT_SECONDS))
+        socket_timeout = max(3.0, float(settings.REDIS_SOCKET_TIMEOUT_SECONDS))
         client = redis.from_url(
             redis_url,
             decode_responses=True,
-            socket_connect_timeout=1.5,
-            socket_timeout=1.5,
+            socket_connect_timeout=connect_timeout,
+            socket_timeout=socket_timeout,
         )
         ok = client.ping()
         return "connected" if ok else "unreachable"
     except Exception:
         return "unreachable"
+    finally:
+        if client is not None:
+            close_fn = getattr(client, "close", None)
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass
 
 
 auth_rate_limiter = DistributedRateLimiter(

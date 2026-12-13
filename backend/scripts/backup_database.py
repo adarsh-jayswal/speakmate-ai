@@ -24,7 +24,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.core.config import get_settings  # noqa: E402
+from app.core.config import get_settings, normalize_database_url  # noqa: E402
 
 
 def _resolve_sqlite_path(database_url: str) -> Path:
@@ -124,7 +124,7 @@ def backup_postgresql(database_url: str, output_dir: Path, verify: bool = True) 
     backup_path = output_dir / f"speakmate_pg_{ts}.dump"
 
     # Convert SQLAlchemy driver prefix to libpq URI without printing secrets
-    libpq_url = database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+    libpq_url = normalize_database_url(database_url).replace("postgresql+psycopg://", "postgresql://", 1)
     env = os.environ.copy()
     subprocess.run(
         [pg_dump, "--format=custom", "--no-owner", "--file", str(backup_path), libpq_url],

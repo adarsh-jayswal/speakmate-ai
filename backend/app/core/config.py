@@ -1,6 +1,17 @@
 from functools import lru_cache
 from typing import List, Optional
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_database_url(url: str) -> str:
+    """Normalize postgres:// and postgresql:// URIs to postgresql+psycopg:// while preserving SQLite."""
+    clean = (url or "").strip()
+    if clean.startswith("postgres://"):
+        return "postgresql+psycopg://" + clean[len("postgres://") :]
+    if clean.startswith("postgresql://"):
+        return "postgresql+psycopg://" + clean[len("postgresql://") :]
+    return clean
 
 
 WEAK_DEFAULT_SECRETS = {
@@ -62,6 +73,8 @@ class Settings(BaseSettings):
 
     # Redis & Rate limiting (empty REDIS_URL uses clearly documented in-memory dev fallback)
     REDIS_URL: str = ""
+    REDIS_CONNECT_TIMEOUT_SECONDS: float = 4.0
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = 4.0
     AUTH_RATE_LIMIT_LOGIN_REQUESTS: int = 10
     AUTH_RATE_LIMIT_LOGIN_WINDOW_SECONDS: int = 300
     AUTH_RATE_LIMIT_REGISTER_REQUESTS: int = 5
@@ -85,6 +98,13 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _normalize_db_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return normalize_database_url(value)
+        return value
 
     @property
     def is_production(self) -> bool:

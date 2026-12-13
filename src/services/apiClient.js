@@ -9,13 +9,28 @@
  *   (populated by `/api/v1/auth/csrf`, `/login`, `/register`, `/me`) or the `speakmate_csrf` cookie.
  */
 
+const envApiBaseUrl =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? import.meta.env.VITE_API_BASE_URL
+    : undefined;
+
+const isDevEnv = Boolean(
+  typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV
+);
+
 const RAW_BASE_URL =
-  (typeof import.meta !== 'undefined' &&
-    import.meta.env &&
-    import.meta.env.VITE_API_BASE_URL) ||
-  'http://localhost:8000';
+  envApiBaseUrl !== undefined
+    ? String(envApiBaseUrl).trim()
+    : isDevEnv
+      ? 'http://localhost:8000'
+      : '';
 
 export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
+
+function buildApiUrl(path) {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalizedPath}`;
+}
 
 const LEGACY_TOKEN_STORAGE_KEY = 'speakmate_access_token';
 const REMEMBER_STORAGE_KEY = 'speakmate_remember_me';
@@ -103,7 +118,7 @@ async function ensureCsrfToken() {
   const existing = getCsrfToken();
   if (existing) return existing;
   try {
-    const res = await fetch(`${API_BASE_URL}/api/v1/auth/csrf`, {
+    const res = await fetch(buildApiUrl('/api/v1/auth/csrf'), {
       method: 'GET',
       credentials: 'include',
       headers: { Accept: 'application/json' },
@@ -171,7 +186,7 @@ export async function apiRequest(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(buildApiUrl(path), {
       method: upperMethod,
       credentials: 'include',
       headers: requestHeaders,
