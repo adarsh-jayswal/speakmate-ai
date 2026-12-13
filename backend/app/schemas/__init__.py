@@ -1,0 +1,51 @@
+from app.schemas.auth import (
+    AuthSessionResponse,
+    CsrfResponse,
+    ForgotPasswordRequest,
+    LoginRequest,
+    MessageResponse,
+    RegisterRequest,
+    ResendVerificationRequest,
+    ResetPasswordRequest,
+    UserResponse,
+    VerifyEmailRequest,
+)
+from app.schemas.learner_profile import (
+    ProfileCreate,
+    ProfileResponse,
+    ProfileUpdate,
+    SwitchProfileResponse,
+)
+from app.schemas.progress import (
+    DailyActivityRequest,
+    DailyActivityResponse,
+    LearnerProgressSummary,
+    LearningProgressResponse,
+    LessonCompletionRequest,
+    QuizResultCreate,
+    QuizResultResponse,
+)
+
+__all__ = [
+    "RegisterRequest",
+    "LoginRequest",
+    "AuthSessionResponse",
+    "CsrfResponse",
+    "VerifyEmailRequest",
+    "ResendVerificationRequest",
+    "ForgotPasswordRequest",
+    "ResetPasswordRequest",
+    "UserResponse",
+    "MessageResponse",
+    "ProfileCreate",
+    "ProfileUpdate",
+    "ProfileResponse",
+    "SwitchProfileResponse",
+    "LessonCompletionRequest",
+    "LearningProgressResponse",
+    "QuizResultCreate",
+    "QuizResultResponse",
+    "DailyActivityRequest",
+    "DailyActivityResponse",
+    "LearnerProgressSummary",
+]

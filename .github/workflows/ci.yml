@@ -1,0 +1,79 @@
+name: SpeakMate AI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-test:
+    name: Backend Tests & Alembic Migration Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify clean Alembic upgrade to head (SQLite)
+        env:
+          DATABASE_URL: sqlite:///./ci_migration_check.db
+          SECRET_KEY: ci-migration-check-secret-key-placeholder-only-32chars
+        run: |
+          alembic upgrade head
+          rm -f ci_migration_check.db
+
+      - name: Verify database backup & restore check utility
+        env:
+          DATABASE_URL: sqlite:///./ci_backup_check.db
+          SECRET_KEY: ci-backup-check-secret-key-placeholder-only-32chars
+        run: |
+          alembic upgrade head
+          python scripts/backup_database.py --database-url sqlite:///./ci_backup_check.db --output-dir ./ci_backups --verify
+          rm -rf ci_backups ci_backup_check.db
+
+      - name: Run backend automated pytest suite
+        run: python -m pytest -v
+
+  frontend-build:
+    name: Frontend Dependency Audit & Production Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Audit frontend production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Build frontend production bundle
+        env:
+          VITE_API_BASE_URL: https://api.speakmate.example
+        run: npm run build

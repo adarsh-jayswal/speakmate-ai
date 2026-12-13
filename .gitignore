@@ -1,0 +1,39 @@
+# Environment variables & local secrets
+.env
+.env.local
+.env.production
+.env.*.local
+.env.*.production
+!.env.example
+backend/.env
+backend/.env.local
+backend/.env.docker
+backend/.env.production
+!backend/.env.example
+!backend/.env.production.example
+
+# Databases & backups
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sha256
+backend/speakmate.db
+backend/backups/
+
+# Node / Vite
+node_modules/
+dist/
+.vite/
+
+# Python
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local IDE / Agent runtime hooks
+.github/modernize/
+.DS_Store
+Thumbs.db

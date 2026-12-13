@@ -1,0 +1,68 @@
+# SpeakMate AI Staging / Production-Like Stack (PostgreSQL 16 + Redis 7 + FastAPI + Mailpit SMTP Relay)
+# Usage:
+#   1. Copy backend/.env.production.example to backend/.env.docker and fill strong secrets.
+#   2. docker compose -f docker-compose.production.yml up -d --build
+#   3. Verify readiness: curl -f http://localhost:8000/health/ready
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: speakmate_ai
+      POSTGRES_USER: speakmate_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg_password}
+    volumes:
+      - speakmate_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U speakmate_user -d speakmate_ai"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-change_me_redis_password}"]
+    volumes:
+      - speakmate_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-change_me_redis_password} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Staging SMTP sink for verifying verification & password-reset emails safely without external mail delivery
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env.docker
+    environment:
+      ENVIRONMENT: production
+      LOG_FORMAT: json
+      DATABASE_URL: postgresql+psycopg://speakmate_user:${POSTGRES_PASSWORD:-change_me_pg_password}@postgres:5432/speakmate_ai
+      REDIS_URL: redis://:${REDIS_PASSWORD:-change_me_redis_password}@redis:6379/0
+      RUN_CREATE_ALL_ON_STARTUP: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - speakmate_backups:/app/backups
+
+volumes:
+  speakmate_pg_data:
+  speakmate_redis_data:
+  speakmate_backups:
