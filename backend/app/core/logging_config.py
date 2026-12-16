@@ -12,6 +12,7 @@ request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 _SENSITIVE_PATTERNS = [
     re.compile(r"(Bearer\s+)[A-Za-z0-9._-]+", re.IGNORECASE),
     re.compile(r"AIza[0-9A-Za-z_-]{20,}"),
+    re.compile(r"([?&](?:api_)?key=)[^&\s\"']+", re.IGNORECASE),
     re.compile(r"(speakmate_session=)[^;\s]+", re.IGNORECASE),
     re.compile(r"(speakmate_csrf=)[^;\s]+", re.IGNORECASE),
     re.compile(r"((?:smtp_)?password[\"']?\s*[:=]\s*[\"']?)[^\"',\s}]+", re.IGNORECASE),

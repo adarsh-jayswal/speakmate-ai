@@ -13,6 +13,7 @@ from app.schemas.ai import (
     AskTeacherResponse,
     AudioTranscribeGeminiOutput,
     AudioTranscribeResponse,
+    GeminiHealthResponse,
     HomeworkGeminiOutput,
     HomeworkRequest,
     HomeworkResponse,
@@ -28,7 +29,11 @@ from app.schemas.ai import (
     WritingReviewResponse,
 )
 from app.services.audio_service import validate_audio_to_part
-from app.services.gemini_service import ai_rate_limiter, generate_structured_response
+from app.services.gemini_service import (
+    ai_rate_limiter,
+    diagnose_gemini_connectivity,
+    generate_structured_response,
+)
 from app.services.image_service import validate_image_to_part
 from app.services.language_service import (
     SUPPORTED_EXPLANATION_LANGUAGES,
@@ -59,6 +64,18 @@ def get_rate_limited_user(
         window_seconds=settings.AI_RATE_LIMIT_WINDOW_SECONDS,
     )
     return current_user
+
+
+@router.get(
+    "/health",
+    response_model=GeminiHealthResponse,
+    summary="Authenticated diagnostic probe for Gemini API connectivity and fallback models",
+)
+async def ai_diagnostic_health(
+    _current_user: User = Depends(get_rate_limited_user),
+):
+    result = await run_in_threadpool(diagnose_gemini_connectivity)
+    return GeminiHealthResponse(**result)
 
 
 @router.post(

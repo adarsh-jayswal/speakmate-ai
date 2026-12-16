@@ -183,3 +183,20 @@ class AudioTranscribeGeminiOutput(BaseModel):
 class AudioTranscribeResponse(AudioTranscribeGeminiOutput):
     target_language: str
     model_used: str
+
+
+# -------------------- 7. Diagnostic Health Check --------------------
+class GeminiDiagnosticModelResult(BaseModel):
+    model: str
+    status: Literal["ok", "unavailable", "rate_limited", "timeout", "error"]
+    latency_ms: float
+    detail: str = ""
+
+
+class GeminiHealthResponse(BaseModel):
+    status: Literal["connected", "degraded", "unavailable", "unconfigured"]
+    configured: bool
+    primary_model: str
+    fallback_models: List[str] = Field(default_factory=list)
+    active_model: Optional[str] = None
+    probe_results: List[GeminiDiagnosticModelResult] = Field(default_factory=list)

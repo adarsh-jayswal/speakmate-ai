@@ -489,3 +489,148 @@ def test_multimodal_image_endpoints_validation_and_isolation():
         assert "img_user1@example.com" not in call["config"].system_instruction
         assert "Kid Profile" not in call["config"].system_instruction
 
+
+def test_gemini_failover_error_mapping_and_redacted_logging(caplog):
+    s = _create_verified_session("ai_failover@example.com", "Riya Failover")
+
+    # 1. Primary 503 UNAVAILABLE + secondary 504 DEADLINE_EXCEEDED fail over cleanly to healthy fallback
+    def failover_handler(*, model, contents, config):
+        if model == "gemini-3.5-flash-lite":
+            raise genai_errors.ServerError(
+                503,
+                {
+                    "error": {
+                        "code": 503,
+                        "message": "This model is currently experiencing high demand. key=AIzaSySecret123456789012345678901",
+                        "status": "UNAVAILABLE",
+                    }
+                },
+                None,
+            )
+        if model == "gemini-3.5-flash":
+            raise genai_errors.ServerError(
+                504,
+                {
+                    "error": {
+                        "code": 504,
+                        "message": "Deadline expired before operation could complete.",
+                        "status": "DEADLINE_EXCEEDED",
+                    }
+                },
+                None,
+            )
+        return SimpleNamespace(
+            text=json.dumps(
+                {
+                    "badge": "Great try!",
+                    "corrected": "I went to school yesterday.",
+                    "script": "",
+                    "pronunciation": "",
+                    "meaning": "Main kal school gaya tha.",
+                    "why": "Use past tense 'went' for yesterday.",
+                    "next_prompt": "What did you study yesterday?",
+                }
+            ),
+            parsed=None,
+        )
+
+    fake_client = FakeGenAIClient(failover_handler)
+    with caplog.at_level("INFO", logger="speakmate.ai"):
+        with patch("app.services.gemini_service._create_client", return_value=fake_client):
+            res = s.post(
+                "/api/v1/ai/speaking-partner",
+                json={"message": "I go school yesterday secret_user_phrase", "topic": "Daily Routine"},
+            )
+            assert res.status_code == 200
+            body = res.json()
+            assert body["model_used"] == "gemini-3.1-flash-lite"
+            assert body["corrected"] == "I went to school yesterday."
+
+    assert [c["model"] for c in fake_client.calls] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+    ]
+    log_text = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "code=503 status=UNAVAILABLE" in log_text
+    assert "code=504 status=DEADLINE_EXCEEDED" in log_text
+    assert "AIzaSySecret123456789012345678901" not in log_text
+    assert "secret_user_phrase" not in log_text
+
+    # 2. All models returning 503 UNAVAILABLE maps cleanly to HTTP 503 (not 502)
+    def all_503_handler(**_kwargs):
+        raise genai_errors.ServerError(
+            503,
+            {"error": {"code": 503, "message": "High demand.", "status": "UNAVAILABLE"}},
+            None,
+        )
+
+    with patch("app.services.gemini_service._create_client", return_value=FakeGenAIClient(all_503_handler)):
+        res_503 = s.post("/api/v1/ai/speaking-partner", json={"message": "Hello", "topic": "Greeting"})
+        assert res_503.status_code == 503
+        assert "high demand" in res_503.json()["detail"].lower()
+
+    # 3. All models returning 504 DEADLINE_EXCEEDED maps cleanly to HTTP 504
+    def all_504_handler(**_kwargs):
+        raise genai_errors.ServerError(
+            504,
+            {"error": {"code": 504, "message": "Deadline expired.", "status": "DEADLINE_EXCEEDED"}},
+            None,
+        )
+
+    with patch("app.services.gemini_service._create_client", return_value=FakeGenAIClient(all_504_handler)):
+        res_504 = s.post("/api/v1/ai/speaking-partner", json={"message": "Hello", "topic": "Greeting"})
+        assert res_504.status_code == 504
+
+    # 4. 400 INVALID_ARGUMENT fails fast on primary without cycling fallbacks
+    bad_arg_client = FakeGenAIClient(
+        lambda **_kw: (_ for _ in ()).throw(
+            genai_errors.ClientError(
+                400,
+                {"error": {"code": 400, "message": "Bad input", "status": "INVALID_ARGUMENT"}},
+                None,
+            )
+        )
+    )
+    with patch("app.services.gemini_service._create_client", return_value=bad_arg_client):
+        res_400 = s.post("/api/v1/ai/speaking-partner", json={"message": "Hello", "topic": "Greeting"})
+        assert res_400.status_code == 400
+    assert len(bad_arg_client.calls) == 1
+
+
+def test_gemini_diagnostic_health_endpoint():
+    unauth = client.get("/api/v1/ai/health")
+    assert unauth.status_code == 401
+
+    s = _create_verified_session("ai_diag@example.com")
+
+    # Unconfigured API key reports cleanly without raising 500
+    with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+        get_settings.cache_clear()
+        res_unconf = s.get("/api/v1/ai/health")
+        assert res_unconf.status_code == 200
+        assert res_unconf.json()["status"] == "unconfigured"
+        assert res_unconf.json()["configured"] is False
+    get_settings.cache_clear()
+
+    # Degraded probe (primary 503, fallback succeeds)
+    def diag_handler(*, model, contents, config):
+        if model == "gemini-3.5-flash-lite":
+            raise genai_errors.ServerError(
+                503,
+                {"error": {"code": 503, "message": "High demand", "status": "UNAVAILABLE"}},
+                None,
+            )
+        return SimpleNamespace(text='{"ok": true}', parsed=None)
+
+    with patch("app.services.gemini_service._create_client", return_value=FakeGenAIClient(diag_handler)):
+        res_diag = s.get("/api/v1/ai/health")
+        assert res_diag.status_code == 200
+        data = res_diag.json()
+        assert data["status"] == "degraded"
+        assert data["configured"] is True
+        assert data["active_model"] == "gemini-3.5-flash"
+        assert len(data["probe_results"]) == 2
+        assert data["probe_results"][0]["status"] == "unavailable"
+        assert data["probe_results"][1]["status"] == "ok"
+
